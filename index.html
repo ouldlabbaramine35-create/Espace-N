@@ -431,6 +431,10 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 .ticket-copy{
   padding-bottom:6px;
 }
+.page-break-after{
+  page-break-after:always;
+  break-after:page;
+}
 .ticket-copy-label{
   text-align:center;
   font-weight:800;
@@ -1569,15 +1573,20 @@ function serverReport(){
 function printServerReport(s){
  let list=orders.filter(o=>o.server===s);
 
- let total=list.reduce((a,x)=>a+x.total,0);
+ if(!list.length){
+ alert("Aucune commande a imprimer");
+ return;
+ }
 
- printRecetteReport({
- title: "Recette - " + (serverNames[s]||s),
- date: new Date().toLocaleString("fr-MA"),
- ordersCount: list.length,
- orders: list,
- total
- });
+ let r=document.getElementById("receipt");
+ r.innerHTML = list.map((o,idx)=>{
+ const isLast = idx === list.length - 1;
+ const pageBreakClass = isLast ? "" : " page-break-after";
+ return `<div class="${pageBreakClass.trim()}">${buildTicketCopy(o,"COMPTE SERVEUR",false)}</div>`;
+ }).join("");
+
+ mountReceiptLogos(r);
+ window.print();
 }
 
 applyBrandLogos();
