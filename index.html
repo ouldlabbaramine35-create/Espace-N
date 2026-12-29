@@ -596,7 +596,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
   <div class="panel server-cart-panel">
     <h2>Commande</h2>
     <div id="pendingPrintBanner" class="pending-print-banner hidden">
-      Ticket enregistré — appuyez sur Imprimer une 2e fois pour réimprimer
+      Impression 1/2 envoyée — appuyez sur Imprimer pour la 2e feuille
     </div>
     <div id="cart"></div>
 
@@ -891,8 +891,8 @@ let wifiCode=get("nemesia_wifi_code","WIFI-1234");
 let orders=get("nemesia_orders",[]);
 let current="";
 let cart=[];
-let lastPrintedOrder=null;
-let printCountForCurrentOrder=0;
+let pendingPrintOrder=null;
+let remainingPrintCopies=0;
 
 const adminSections=["admin","adminProducts","adminServers","adminSettings","adminStats"];
 const allSections=["home","login","server",...adminSections];
@@ -973,17 +973,23 @@ function login(){
  serverNames[current];
 
  cart=[];
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ pendingPrintOrder=null;
+ remainingPrintCopies=0;
  renderProducts();
  renderCart();
  }
 }
 
 function logout(){
+ if(current==="server1"||current==="server2"){
+ if(pendingPrintOrder && remainingPrintCopies>0){
+ alert(`Veuillez imprimer la 2e feuille du ticket #${String(pendingPrintOrder.id).slice(-4)} avant de vous déconnecter`);
+ return;
+ }
+ }
  cart=[];
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ pendingPrintOrder=null;
+ remainingPrintCopies=0;
  current="";
  show("home");
 }
@@ -993,10 +999,10 @@ function updatePrintUI(){
  const btn=document.getElementById("printBtn");
  if(!banner||!btn)return;
 
- if(lastPrintedOrder){
+ if(pendingPrintOrder && remainingPrintCopies>0){
  banner.classList.remove("hidden");
- banner.textContent=`Ticket #${String(lastPrintedOrder.id).slice(-4)} enregistré — cliquez Imprimer pour la 2e copie`;
- btn.textContent="Réimprimer (2/2)";
+ banner.textContent=`Ticket #${String(pendingPrintOrder.id).slice(-4)} : 1/2 imprimé — cliquez Imprimer pour la 2e feuille`;
+ btn.textContent="Imprimer (2/2)";
  }else{
  banner.classList.add("hidden");
  btn.textContent="Imprimer";
@@ -1038,8 +1044,10 @@ function renderProducts(){
 }
 
 function addToCart(i){
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ if(pendingPrintOrder && remainingPrintCopies>0){
+ alert("Terminez d'abord la 2e impression du ticket en cours");
+ return;
+ }
  let p=products[i];
 
  let item=cart.find(x=>x.name===p.name);
@@ -1073,8 +1081,7 @@ function renderCart(){
  minus.textContent="-";
 
  minus.onclick=()=>{
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ if(pendingPrintOrder && remainingPrintCopies>0)return;
  item.qty--;
  if(item.qty<=0)cart.splice(i,1);
  renderCart();
@@ -1087,8 +1094,7 @@ function renderCart(){
  plus.className="secondary";
  plus.textContent="+";
  plus.onclick=()=>{
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ if(pendingPrintOrder && remainingPrintCopies>0)return;
  item.qty++;
  renderCart();
  };
@@ -1097,8 +1103,7 @@ function renderCart(){
  remove.className="danger";
  remove.textContent="X";
  remove.onclick=()=>{
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ if(pendingPrintOrder && remainingPrintCopies>0)return;
  cart.splice(i,1);
  renderCart();
  };
@@ -1118,15 +1123,25 @@ function getTotal(){
 }
 
 function clearCart(){
+ if(pendingPrintOrder && remainingPrintCopies>0){
+ if(!confirm("La 2e feuille de ce ticket n'a pas encore été imprimée. Annuler quand même ?")){
+ return;
+ }
+ }
  cart=[];
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ pendingPrintOrder=null;
+ remainingPrintCopies=0;
  renderCart();
 }
 
 function finishOrder(){
- if(lastPrintedOrder){
- printReceipt(lastPrintedOrder,false,{duplicateForServer:true,includeWifi:true});
+ if(pendingPrintOrder && remainingPrintCopies>0){
+ printReceipt(pendingPrintOrder,false,{
+ copyLabel:"TICKET SERVEUR (2/2)",
+ includeWifi:true
+ });
+ remainingPrintCopies=0;
+ pendingPrintOrder=null;
  resetServerPage();
  return;
  }
@@ -1149,17 +1164,20 @@ function finishOrder(){
  orders.push(order);
  put("nemesia_orders",orders);
 
- lastPrintedOrder=order;
- printCountForCurrentOrder=1;
+ pendingPrintOrder=order;
+ remainingPrintCopies=1;
  updatePrintUI();
 
- printReceipt(order,false,{duplicateForServer:true,includeWifi:true});
+ printReceipt(order,false,{
+ copyLabel:"TICKET CLIENT (1/2)",
+ includeWifi:true
+ });
 }
 
 function resetServerPage(){
  cart=[];
- lastPrintedOrder=null;
- printCountForCurrentOrder=0;
+ pendingPrintOrder=null;
+ remainingPrintCopies=0;
  document.getElementById("serverTitle").textContent=serverNames[current];
  renderProducts();
  renderCart();
@@ -1269,16 +1287,10 @@ function printRecetteReport(report){
 function printReceipt(o,resetAfter=false,opts={}){
  let r=document.getElementById("receipt");
  const isServerOrder = o.server==="server1"||o.server==="server2";
- const duplicateForServer = opts.duplicateForServer ?? isServerOrder;
  const includeWifi = opts.includeWifi ?? isServerOrder;
+ const copyLabel = opts.copyLabel ?? "";
 
- if(duplicateForServer){
- r.innerHTML =
- `<div class="page-break-after">${buildTicketCopy(o,"TICKET CLIENT",includeWifi)}</div>` +
- buildTicketCopy(o,"TICKET SERVEUR",includeWifi);
- }else{
- r.innerHTML = buildTicketCopy(o,"",includeWifi);
- }
+ r.innerHTML = buildTicketCopy(o,copyLabel,includeWifi);
 
  mountReceiptLogos(r);
 
@@ -1460,7 +1472,7 @@ function deleteHistoryBeforeDate(){
 
 function showOrder(id){
  let o=orders.find(x=>x.id===id);
- if(o)printReceipt(o,false,{duplicateForServer:false,includeWifi:false});
+ if(o)printReceipt(o,false,{copyLabel:"",includeWifi:false});
 }
 
 function syncDefaultImages(){
