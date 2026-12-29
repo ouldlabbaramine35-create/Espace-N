@@ -313,6 +313,18 @@ label{
   padding-right:2px;
 }
 
+.pending-print-banner{
+  background:#fff7ed;
+  border:1.5px solid var(--orange);
+  color:var(--orange-dark);
+  border-radius:10px;
+  padding:7px 10px;
+  font-size:12px;
+  font-weight:800;
+  margin-bottom:6px;
+  text-align:center;
+}
+
 .server-sticky-footer{
   position:sticky;
   bottom:0;
@@ -583,6 +595,9 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 
   <div class="panel server-cart-panel">
     <h2>Commande</h2>
+    <div id="pendingPrintBanner" class="pending-print-banner hidden">
+      Ticket enregistré — appuyez sur Imprimer une 2e fois pour réimprimer
+    </div>
     <div id="cart"></div>
 
     <div class="server-sticky-footer">
@@ -590,7 +605,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
         TOTAL: <span id="total">0.00</span> DH
       </div>
       <div class="server-actions">
-        <button class="green" onclick="finishOrder()">Imprimer</button>
+        <button class="green" id="printBtn" onclick="finishOrder()">Imprimer</button>
         <button class="secondary" onclick="clearCart()">Annuler</button>
       </div>
     </div>
@@ -876,6 +891,8 @@ let wifiCode=get("nemesia_wifi_code","WIFI-1234");
 let orders=get("nemesia_orders",[]);
 let current="";
 let cart=[];
+let lastPrintedOrder=null;
+let printCountForCurrentOrder=0;
 
 const adminSections=["admin","adminProducts","adminServers","adminSettings","adminStats"];
 const allSections=["home","login","server",...adminSections];
@@ -956,6 +973,8 @@ function login(){
  serverNames[current];
 
  cart=[];
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  renderProducts();
  renderCart();
  }
@@ -963,8 +982,25 @@ function login(){
 
 function logout(){
  cart=[];
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  current="";
  show("home");
+}
+
+function updatePrintUI(){
+ const banner=document.getElementById("pendingPrintBanner");
+ const btn=document.getElementById("printBtn");
+ if(!banner||!btn)return;
+
+ if(lastPrintedOrder){
+ banner.classList.remove("hidden");
+ banner.textContent=`Ticket #${String(lastPrintedOrder.id).slice(-4)} enregistré — cliquez Imprimer pour la 2e copie`;
+ btn.textContent="Réimprimer (2/2)";
+ }else{
+ banner.classList.add("hidden");
+ btn.textContent="Imprimer";
+ }
 }
 
 function renderProducts(){
@@ -1002,6 +1038,8 @@ function renderProducts(){
 }
 
 function addToCart(i){
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  let p=products[i];
 
  let item=cart.find(x=>x.name===p.name);
@@ -1035,6 +1073,8 @@ function renderCart(){
  minus.textContent="-";
 
  minus.onclick=()=>{
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  item.qty--;
  if(item.qty<=0)cart.splice(i,1);
  renderCart();
@@ -1047,6 +1087,8 @@ function renderCart(){
  plus.className="secondary";
  plus.textContent="+";
  plus.onclick=()=>{
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  item.qty++;
  renderCart();
  };
@@ -1055,6 +1097,8 @@ function renderCart(){
  remove.className="danger";
  remove.textContent="X";
  remove.onclick=()=>{
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  cart.splice(i,1);
  renderCart();
  };
@@ -1066,6 +1110,7 @@ function renderCart(){
  });
 
  document.getElementById("total").textContent=getTotal().toFixed(2);
+ updatePrintUI();
 }
 
 function getTotal(){
@@ -1074,10 +1119,18 @@ function getTotal(){
 
 function clearCart(){
  cart=[];
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  renderCart();
 }
 
 function finishOrder(){
+ if(lastPrintedOrder){
+ printReceipt(lastPrintedOrder,false,{duplicateForServer:true,includeWifi:true});
+ resetServerPage();
+ return;
+ }
+
  if(!cart.length){
  alert("Veuillez selectionner des produits d'abord");
  return;
@@ -1096,11 +1149,17 @@ function finishOrder(){
  orders.push(order);
  put("nemesia_orders",orders);
 
- printReceipt(order,true,{duplicateForServer:true,includeWifi:true});
+ lastPrintedOrder=order;
+ printCountForCurrentOrder=1;
+ updatePrintUI();
+
+ printReceipt(order,false,{duplicateForServer:true,includeWifi:true});
 }
 
 function resetServerPage(){
  cart=[];
+ lastPrintedOrder=null;
+ printCountForCurrentOrder=0;
  document.getElementById("serverTitle").textContent=serverNames[current];
  renderProducts();
  renderCart();
