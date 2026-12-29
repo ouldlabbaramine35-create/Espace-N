@@ -483,7 +483,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 #receipt td,#receipt th{border-bottom:1px dashed #aaa;padding:5px}
 
 @page{
-  size:80mm auto;
+  size:58mm auto;
   margin:0;
 }
 
@@ -493,7 +493,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
     color:#000000!important;
     margin:0!important;
     padding:0!important;
-    width:80mm!important;
+    width:58mm!important;
     height:auto!important;
     overflow:visible!important;
     min-height:auto!important;
@@ -504,8 +504,8 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
   #receipt{
     display:block!important;
     position:static!important;
-    width:80mm!important;
-    max-width:80mm!important;
+    width:58mm!important;
+    max-width:58mm!important;
     margin:0!important;
     padding:3mm!important;
     background:#ffffff!important;
@@ -740,7 +740,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 </div>
 </section>
 
-<!-- RECEIPT (printed via Chrome print preview) -->
+<!-- RECEIPT (printed via browser print preview) -->
 <div id="receipt" aria-hidden="true"></div>
 
 </div>
@@ -1096,7 +1096,7 @@ function finishOrder(){
  orders.push(order);
  put("nemesia_orders",orders);
 
- printReceipt(order,true,{duplicateForServer:false,includeWifi:true});
+ printReceipt(order,true,{duplicateForServer:true,includeWifi:true});
 }
 
 function resetServerPage(){
@@ -1190,87 +1190,44 @@ function buildRecetteTicket(report){
 }
 
 function mountReceiptLogos(r){
- const imgs = Array.from(r.querySelectorAll(".js-receipt-logo"));
- return Promise.all(imgs.map(img => new Promise(resolve => {
-   let done = false;
-   const finish = () => {
-     if(done) return;
-     done = true;
-     resolve();
-   };
-   img.onload = finish;
-   img.onerror = () => {
-     if(img.src !== NEMESIA_LOGO_SVG){
-       img.src = NEMESIA_LOGO_SVG;
-     }else{
-       finish();
-     }
-   };
-   img.src = LOGO_FILE;
-   if(img.complete && img.naturalWidth > 0){
-     finish();
-   }
-   setTimeout(finish, 400);
- })));
-}
-
-let isPrinting = false;
-
-function triggerPrint(onAfterPrint){
- if(isPrinting) return;
- isPrinting = true;
-
- let finished = false;
- const cleanup = () => {
-   if(finished) return;
-   finished = true;
-   isPrinting = false;
-   window.removeEventListener("afterprint", cleanup);
-   if(typeof onAfterPrint === "function"){
-     onAfterPrint();
-   }
+ r.querySelectorAll(".js-receipt-logo").forEach(img=>{
+ img.src=LOGO_FILE;
+ img.onerror=()=>{
+ if(img.src!==NEMESIA_LOGO_SVG){
+ img.src=NEMESIA_LOGO_SVG;
+ }
  };
-
- window.addEventListener("afterprint", cleanup);
-
- requestAnimationFrame(() => {
-   setTimeout(() => {
-     try{
-       window.print();
-     }catch(err){
-       alert("Erreur lors de l'impression : " + (err.message || err));
-       cleanup();
-       return;
-     }
-     setTimeout(cleanup, 1500);
-   }, 80);
  });
 }
 
 function printRecetteReport(report){
  let r=document.getElementById("receipt");
  r.innerHTML = buildRecetteTicket(report);
- mountReceiptLogos(r).then(() => triggerPrint());
+ mountReceiptLogos(r);
+ window.print();
 }
 
 function printReceipt(o,resetAfter=false,opts={}){
  let r=document.getElementById("receipt");
  const isServerOrder = o.server==="server1"||o.server==="server2";
- const duplicateForServer = opts.duplicateForServer ?? false;
+ const duplicateForServer = opts.duplicateForServer ?? isServerOrder;
  const includeWifi = opts.includeWifi ?? isServerOrder;
 
  if(duplicateForServer){
  r.innerHTML =
- buildTicketCopy(o,"TICKET CLIENT",includeWifi) +
- `<div class="ticket-cut">--- COUPER / SERVEUR ---</div>` +
+ `<div class="page-break-after">${buildTicketCopy(o,"TICKET CLIENT",includeWifi)}</div>` +
  buildTicketCopy(o,"TICKET SERVEUR",includeWifi);
  }else{
  r.innerHTML = buildTicketCopy(o,"",includeWifi);
  }
 
- mountReceiptLogos(r).then(() => {
-   triggerPrint(resetAfter ? resetServerPage : null);
- });
+ mountReceiptLogos(r);
+
+ window.print();
+
+ if(resetAfter){
+ resetServerPage();
+ }
 }
 
 function escapeHTML(s){
@@ -1627,7 +1584,8 @@ function printServerReport(s){
  return `<div class="${pageBreakClass.trim()}">${buildTicketCopy(o,"COMPTE SERVEUR",false)}</div>`;
  }).join("");
 
- mountReceiptLogos(r).then(() => triggerPrint());
+ mountReceiptLogos(r);
+ window.print();
 }
 
 applyBrandLogos();
