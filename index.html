@@ -483,7 +483,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 #receipt td,#receipt th{border-bottom:1px dashed #aaa;padding:5px}
 
 @page{
-  size:58mm auto;
+  size:80mm auto;
   margin:0;
 }
 
@@ -493,7 +493,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
     color:#000000!important;
     margin:0!important;
     padding:0!important;
-    width:58mm!important;
+    width:80mm!important;
     height:auto!important;
     overflow:visible!important;
     min-height:auto!important;
@@ -504,8 +504,8 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
   #receipt{
     display:block!important;
     position:static!important;
-    width:58mm!important;
-    max-width:58mm!important;
+    width:80mm!important;
+    max-width:80mm!important;
     margin:0!important;
     padding:3mm!important;
     background:#ffffff!important;
@@ -550,6 +550,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 <section id="home">
 <div class="panel home-card">
 <img id="homeLogo" alt="Logo Espace Nemesia" class="home-logo">
+<button class="mainbtn secondary" onclick="connectQZPrinter()">Connecter imprimante USB</button>
 <button class="mainbtn" id="homeServer1" onclick="loginPage('server1')">Serveur 1</button>
 <button class="mainbtn" id="homeServer2" onclick="loginPage('server2')">Serveur 2</button>
 <button class="mainbtn secondary" onclick="loginPage('admin')">ADMIN</button>
@@ -745,6 +746,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 
 </div>
 
+<script src="./qz-tray.js"></script>
 <script>
 const LOGO_FILE = "./logo-nemesia.png";
 const IMAGE_DIR = "./";
@@ -1077,7 +1079,85 @@ function clearCart(){
  renderCart();
 }
 
-function finishOrder(){
+
+/* IMPRESSION USB DIRECTE — GAINSCHA GA-E200I (80mm / ESC-POS) */
+let qzPrinterName = null;
+
+async function connectQZPrinter(){
+ try{
+   if(typeof qz === "undefined"){
+     throw new Error("Fichier qz-tray.js introuvable. Placez-le a cote de index.html.");
+   }
+   if(!qz.websocket.isActive()){
+     await qz.websocket.connect({retries:3, delay:1});
+   }
+   const printers = await qz.printers.find();
+   const found = printers.find(n => /GA-E200I|GAINSCHA/i.test(n));
+   if(!found){
+     throw new Error("Imprimante Gainscha GA-E200I introuvable. Verifiez USB et pilote Windows.");
+   }
+   qzPrinterName = found;
+   alert("Imprimante connectee : " + found);
+   return found;
+ }catch(err){
+   alert("Connexion imprimante impossible : " + (err.message || err));
+   throw err;
+ }
+}
+
+function cleanPrintText(value){
+ return String(value ?? "")
+   .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+   .replace(/[^\x20-\x7E\n]/g,"?");
+}
+
+function makeEscPosTicket(order, label, includeWifi){
+ const ESC = "\x1B", GS = "\x1D";
+ const lines = [];
+ lines.push(ESC+"@");
+ lines.push(ESC+"a"+String.fromCharCode(1));
+ lines.push(ESC+"E"+String.fromCharCode(1));
+ lines.push("ESPACE NEMESIA\n");
+ lines.push(ESC+"E"+String.fromCharCode(0));
+ lines.push(cleanPrintText(label)+"\n");
+ lines.push("------------------------------\n");
+ lines.push(ESC+"a"+String.fromCharCode(0));
+ lines.push(cleanPrintText(order.date)+"\n");
+ lines.push(cleanPrintText(serverNames[order.server] || order.server)+"\n");
+ lines.push("------------------------------\n");
+ lines.push("PRODUIT          QTE       TOTAL\n");
+ (order.items || []).forEach(item=>{
+   const name=cleanPrintText(item.name).slice(0,15);
+   const qty=Number(item.qty||0);
+   const total=(Number(item.price||0)*qty).toFixed(2);
+   lines.push(name.padEnd(16)+" "+String(qty).padStart(3)+" "+total.padStart(9)+"\n");
+ });
+ lines.push("------------------------------\n");
+ lines.push(ESC+"E"+String.fromCharCode(1));
+ lines.push("TOTAL : "+Number(order.total||0).toFixed(2)+" DH\n");
+ lines.push(ESC+"E"+String.fromCharCode(0));
+ if(includeWifi && wifiCode) lines.push("WIFI : "+cleanPrintText(wifiCode)+"\n");
+ lines.push("\nMerci et a bientot !\n\n\n");
+ lines.push(GS+"V"+String.fromCharCode(1)); // coupe partielle
+ return lines.join("");
+}
+
+async function printOrderUSB(order, options={}){
+ const printer = qzPrinterName || await connectQZPrinter();
+ const config = qz.configs.create(printer, {encoding:"CP850", scaleContent:false});
+ const duplicate = options.duplicateForServer ?? (order.server==="server1" || order.server==="server2");
+ const wifi = options.includeWifi ?? duplicate;
+ let data;
+ if(duplicate){
+   data = makeEscPosTicket(order,"TICKET CLIENT",wifi) +
+          makeEscPosTicket(order,"TICKET SERVEUR",wifi);
+ }else{
+   data = makeEscPosTicket(order,"TICKET",wifi);
+ }
+ await qz.print(config,[{type:"raw",format:"command",data}]);
+}
+
+async function finishOrder(){
  if(!cart.length){
  alert("Veuillez selectionner des produits d'abord");
  return;
@@ -1096,7 +1176,12 @@ function finishOrder(){
  orders.push(order);
  put("nemesia_orders",orders);
 
- printReceipt(order,true,{duplicateForServer:true,includeWifi:true});
+ try{
+   await printOrderUSB(order,{duplicateForServer:true,includeWifi:true});
+   resetServerPage();
+ }catch(err){
+   alert("La commande est enregistree, mais l'impression USB a echoue. Verifiez QZ Tray et l'imprimante.");
+ }
 }
 
 function resetServerPage(){
