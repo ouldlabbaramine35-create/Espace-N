@@ -746,7 +746,6 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
 
 </div>
 
-<script src="./qz-tray.js"></script>
 <script>
 const LOGO_FILE = "./logo-nemesia.png";
 const IMAGE_DIR = "./";
@@ -1080,13 +1079,14 @@ function clearCart(){
 }
 
 
-/* IMPRESSION USB DIRECTE — GAINSCHA GA-E200I (80mm / ESC-POS) */
+/* IMPRESSION USB DIRECTE — GAINSCHA GA-E200I (80mm / ESC-POS) + FALLBACK PRINT */
 let qzPrinterName = null;
 
 async function connectQZPrinter(){
  try{
    if(typeof qz === "undefined"){
-     throw new Error("Fichier qz-tray.js introuvable. Placez-le a cote de index.html.");
+     window.print();
+     return null;
    }
    if(!qz.websocket.isActive()){
      await qz.websocket.connect({retries:3, delay:1});
@@ -1143,6 +1143,10 @@ function makeEscPosTicket(order, label, includeWifi){
 }
 
 async function printOrderUSB(order, options={}){
+ if(typeof qz === "undefined"){
+   printReceipt(order, false, options);
+   return;
+ }
  const printer = qzPrinterName || await connectQZPrinter();
  const config = qz.configs.create(printer, {encoding:"CP850", scaleContent:false});
  const duplicate = options.duplicateForServer ?? (order.server==="server1" || order.server==="server2");
@@ -1180,7 +1184,7 @@ async function finishOrder(){
    await printOrderUSB(order,{duplicateForServer:true,includeWifi:true});
    resetServerPage();
  }catch(err){
-   alert("La commande est enregistree, mais l'impression USB a echoue. Verifiez QZ Tray et l'imprimante.");
+   printReceipt(order,true,{duplicateForServer:true,includeWifi:true});
  }
 }
 
