@@ -596,7 +596,7 @@ td,th{padding:10px;border-bottom:1px solid var(--border);text-align:center}
   <div class="panel server-cart-panel">
     <h2>Commande</h2>
     <div id="pendingPrintBanner" class="pending-print-banner hidden">
-      Impression 1/2 envoyée — appuyez sur Imprimer pour la 2e feuille
+      1re impression envoyée — cliquez Imprimer pour la 2e et vider
     </div>
     <div id="cart"></div>
 
@@ -889,6 +889,7 @@ let serverNames=get("nemesia_names",{
 let wifiCode=get("nemesia_wifi_code","WIFI-1234");
 
 let orders=get("nemesia_orders",[]);
+let pendingPrintStore=get("nemesia_pending_print",{});
 let current="";
 let cart=[];
 let pendingPrintOrder=null;
@@ -896,6 +897,29 @@ let remainingPrintCopies=0;
 
 const adminSections=["admin","adminProducts","adminServers","adminSettings","adminStats"];
 const allSections=["home","login","server",...adminSections];
+
+function savePendingState(serverKey){
+ if(!serverKey)return;
+ if(pendingPrintOrder && remainingPrintCopies>0){
+   pendingPrintStore[serverKey]={order:pendingPrintOrder,remaining:remainingPrintCopies};
+ }else{
+   delete pendingPrintStore[serverKey];
+ }
+ put("nemesia_pending_print",pendingPrintStore);
+}
+
+function loadPendingState(serverKey){
+ const entry=pendingPrintStore[serverKey];
+ if(entry && entry.order && entry.remaining>0){
+   pendingPrintOrder=entry.order;
+   remainingPrintCopies=entry.remaining;
+   cart=(entry.order.items||[]).map(x=>({...x}));
+ }else{
+   pendingPrintOrder=null;
+   remainingPrintCopies=0;
+   cart=[];
+ }
+}
 
 function updateAdminNav(activeId){
  const nav=document.getElementById("adminNav");
@@ -972,9 +996,7 @@ function login(){
  document.getElementById("serverTitle").textContent=
  serverNames[current];
 
- cart=[];
- pendingPrintOrder=null;
- remainingPrintCopies=0;
+ loadPendingState(current);
  renderProducts();
  renderCart();
  }
@@ -1001,7 +1023,7 @@ function updatePrintUI(){
 
  if(pendingPrintOrder && remainingPrintCopies>0){
  banner.classList.remove("hidden");
- banner.textContent=`Ticket #${String(pendingPrintOrder.id).slice(-4)} : 1/2 imprimé — cliquez Imprimer pour la 2e feuille`;
+ banner.textContent=`Ticket #${String(pendingPrintOrder.id).slice(-4)} enregistré — cliquez Imprimer pour la 2e feuille`;
  btn.textContent="Imprimer (2/2)";
  }else{
  banner.classList.add("hidden");
@@ -1131,18 +1153,25 @@ function clearCart(){
  cart=[];
  pendingPrintOrder=null;
  remainingPrintCopies=0;
+ savePendingState(current);
  renderCart();
 }
 
 function finishOrder(){
  if(pendingPrintOrder && remainingPrintCopies>0){
- printReceipt(pendingPrintOrder,false,{
+ const orderToPrint = pendingPrintOrder;
+ remainingPrintCopies=0;
+ pendingPrintOrder=null;
+ savePendingState(current);
+ cart=[];
+ document.getElementById("serverTitle").textContent=serverNames[current];
+ renderProducts();
+ renderCart();
+ show("server");
+ printReceipt(orderToPrint,false,{
  copyLabel:"TICKET SERVEUR (2/2)",
  includeWifi:true
  });
- remainingPrintCopies=0;
- pendingPrintOrder=null;
- resetServerPage();
  return;
  }
 
@@ -1166,6 +1195,7 @@ function finishOrder(){
 
  pendingPrintOrder=order;
  remainingPrintCopies=1;
+ savePendingState(current);
  updatePrintUI();
 
  printReceipt(order,false,{
@@ -1178,6 +1208,7 @@ function resetServerPage(){
  cart=[];
  pendingPrintOrder=null;
  remainingPrintCopies=0;
+ savePendingState(current);
  document.getElementById("serverTitle").textContent=serverNames[current];
  renderProducts();
  renderCart();
