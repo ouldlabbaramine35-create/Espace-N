@@ -1190,21 +1190,67 @@ function buildRecetteTicket(report){
 }
 
 function mountReceiptLogos(r){
- r.querySelectorAll(".js-receipt-logo").forEach(img=>{
- img.src=LOGO_FILE;
- img.onerror=()=>{
- if(img.src!==NEMESIA_LOGO_SVG){
- img.src=NEMESIA_LOGO_SVG;
- }
+ const imgs = Array.from(r.querySelectorAll(".js-receipt-logo"));
+ return Promise.all(imgs.map(img => new Promise(resolve => {
+   let done = false;
+   const finish = () => {
+     if(done) return;
+     done = true;
+     resolve();
+   };
+   img.onload = finish;
+   img.onerror = () => {
+     if(img.src !== NEMESIA_LOGO_SVG){
+       img.src = NEMESIA_LOGO_SVG;
+     }else{
+       finish();
+     }
+   };
+   img.src = LOGO_FILE;
+   if(img.complete && img.naturalWidth > 0){
+     finish();
+   }
+   setTimeout(finish, 400);
+ })));
+}
+
+let isPrinting = false;
+
+function triggerPrint(onAfterPrint){
+ if(isPrinting) return;
+ isPrinting = true;
+
+ let finished = false;
+ const cleanup = () => {
+   if(finished) return;
+   finished = true;
+   isPrinting = false;
+   window.removeEventListener("afterprint", cleanup);
+   if(typeof onAfterPrint === "function"){
+     onAfterPrint();
+   }
  };
+
+ window.addEventListener("afterprint", cleanup);
+
+ requestAnimationFrame(() => {
+   setTimeout(() => {
+     try{
+       window.print();
+     }catch(err){
+       alert("Erreur lors de l'impression : " + (err.message || err));
+       cleanup();
+       return;
+     }
+     setTimeout(cleanup, 1500);
+   }, 80);
  });
 }
 
 function printRecetteReport(report){
  let r=document.getElementById("receipt");
  r.innerHTML = buildRecetteTicket(report);
- mountReceiptLogos(r);
- window.print();
+ mountReceiptLogos(r).then(() => triggerPrint());
 }
 
 function printReceipt(o,resetAfter=false,opts={}){
@@ -1222,13 +1268,9 @@ function printReceipt(o,resetAfter=false,opts={}){
  r.innerHTML = buildTicketCopy(o,"",includeWifi);
  }
 
- mountReceiptLogos(r);
-
- window.print();
-
- if(resetAfter){
- resetServerPage();
- }
+ mountReceiptLogos(r).then(() => {
+   triggerPrint(resetAfter ? resetServerPage : null);
+ });
 }
 
 function escapeHTML(s){
@@ -1585,8 +1627,7 @@ function printServerReport(s){
  return `<div class="${pageBreakClass.trim()}">${buildTicketCopy(o,"COMPTE SERVEUR",false)}</div>`;
  }).join("");
 
- mountReceiptLogos(r);
- window.print();
+ mountReceiptLogos(r).then(() => triggerPrint());
 }
 
 applyBrandLogos();
